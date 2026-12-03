@@ -90,8 +90,9 @@ terragrunt apply
 The scaffolded `inputs.yaml` contains all module-specific variables. Values such as `org`, `spoke_def`, `is_hub`, and `extra_tags` are supplied by the Terragrunt hierarchy and are intentionally not included here.
 
 ```yaml
-# Module configuration
-
+## Module configuration.
+## Uncomment the keys you need. Keys left commented use the module defaults.
+#
 secrets_manager_store: false # (Optional) Store Terraform-generated console passwords and access keys in AWS Secrets Manager under /<org_unit>/<environment_name>/<environment_type>. Default: false
 
 default_pgp_key: "" # (Optional) Default PGP key for console passwords and access keys; use raw armored PGP or "_aws:<secret_id>" to load from Secrets Manager. Default: ""
@@ -109,43 +110,52 @@ default_pgp_key: "" # (Optional) Default PGP key for console passwords and acces
   # window: "" # (Optional) Rotation window length, e.g. "3h". Default: "" (Secrets Manager default)
   # rotate_immediately: true # (Optional) Rotate as soon as rotation is configured, creating the first key from the bootstrap secret. Default: true
 
-users: [] # (Optional) IAM users managed by this module. Default: []
-# users:
-#   - name: "username" # (Required) IAM user name.
-#     path: "/" # (Optional) IAM user path. Default: "/"
-#     pgp_key: "" # (Optional) User-specific PGP key; use raw armored PGP or "_aws:<secret_id>". Default: ""
-#     groups: ["developers"] # (Optional) Group memberships; use group.name for named groups or group.name_prefix for prefixed groups. Default: []
-#     access_keys: # (Optional) Access keys; rotated by Terraform once duration_days elapses, or by the rotation Lambda when rotation is enabled. Default: []
-#       - name: "key1" # (Required) Logical key name, used internally.
-#         status: "Active" # (Optional) Key status. Valid values: "Active", "Inactive". Default: "Active"
-#         duration_days: 90 # (Optional) Maximum key lifetime in days; once expired, the next Terraform run replaces the key and its Secrets Manager secret. Whole number between 15 and 365. Ignored for Lambda-rotated keys. Default: 90
-#         rotation: # (Optional) Lambda rotation for this key, overriding secrets_rotation defaults. The user must have exactly one access_keys entry. status is ignored for rotated keys. Default: inherits secrets_rotation
-#           enabled: true # (Optional) Rotate this key with the Lambda instead of duration_days. Default: secrets_rotation.enabled
-#           period: "monthly" # (Optional) Valid values: "weekly", "biweekly", "monthly", "bimonthly", "quarterly", "semiannual", "annual". Default: secrets_rotation.period
-#           schedule_expression: "" # (Optional) rate() or cron() expression that replaces period. Default: secrets_rotation.schedule_expression
-#     console_access: null # (Optional) Console login profile configuration. Default: null
-#     code_commit: null # (Optional) CodeCommit HTTP/SSH credential configuration. Default: null
+# users: # (Optional) IAM users managed by this module. Default: []
+  # - name: "username" # (Required) IAM user name.
+    # path: "/" # (Optional) IAM user path. Default: "/"
+    # pgp_key: "" # (Optional) User-specific PGP key; use raw armored PGP or "_aws:<secret_id>". Default: ""
+    # groups: ["developers"] # (Optional) Group memberships; use group.name for named groups or group.name_prefix for prefixed groups. Default: []
+    # access_keys: # (Optional) Access keys; rotated by Terraform once duration_days elapses, or by the rotation Lambda when rotation is enabled. Default: []
+      # - name: "key1" # (Required) Logical key name, used internally.
+        # status: "Active" # (Optional) Key status. Valid values: "Active", "Inactive". Default: "Active"
+        # duration_days: 90 # (Optional) Maximum key lifetime in days; once expired, the next Terraform run replaces the key and its Secrets Manager secret. Whole number between 15 and 365. Ignored for Lambda-rotated keys. Default: 90
+        # rotation: # (Optional) Lambda rotation for this key, overriding secrets_rotation defaults. The user must have exactly one access_keys entry. status is ignored for rotated keys. Default: inherits secrets_rotation
+          # enabled: true # (Optional) Rotate this key with the Lambda instead of duration_days. Default: secrets_rotation.enabled
+          # period: "monthly" # (Optional) Valid values: "weekly", "biweekly", "monthly", "bimonthly", "quarterly", "semiannual", "annual". Default: secrets_rotation.period
+          # schedule_expression: "" # (Optional) rate() or cron() expression that replaces period. Default: secrets_rotation.schedule_expression
+    # console_access: # (Optional) Console login profile configuration. Default: null
+      # enabled: true # (Required) Create a login profile (password).
+      # password_length: 20 # (Optional) Generated password length. Default: 20
+      # password_reset_required: true # (Optional) Require a password reset at first sign-in. Default: true
+    # code_commit: # (Optional) CodeCommit credentials. Default: null
+      # http_credentials: false # (Optional) Create service-specific HTTP credentials. Default: false
+      # ssh_credentials: false # (Optional) Generate an RSA key pair and upload the SSH public key. Default: false
 
-groups: [] # (Optional) IAM groups managed or referenced by this module. Default: []
-# groups:
-#   - name: "developers" # (Optional) Explicit group name. Either name or name_prefix is required.
-#     name_prefix: "" # (Optional) Prefix for generated group name "<name_prefix>-<system_name>". Either name or name_prefix is required.
-#     path: "/" # (Optional) IAM group path. Default: "/"
-#     existing: false # (Optional) Reference an existing IAM group by name instead of creating it. Default: false
-#     policy_attachments: [] # (Optional) Existing managed policy ARNs to attach. Default: []
-#     policy_refs: [] # (Optional) Names or prefixes of policies created by this module to attach. Default: []
-#     inline_policies: [] # (Optional) Inline policies to create on the group. Default: []
+# groups: # (Optional) IAM groups managed or referenced by this module. Default: []
+  # - name: "developers" # (Optional) Explicit group name. Either name or name_prefix is required.
+    # name_prefix: "" # (Optional) Prefix for generated group name "<name_prefix>-<system_name>". Either name or name_prefix is required.
+    # path: "/" # (Optional) IAM group path. Default: "/"
+    # existing: false # (Optional) Reference an existing IAM group by name instead of creating it. Default: false
+    # policy_attachments: [] # (Optional) Existing managed policy ARNs to attach. Default: []
+    # policy_refs: [] # (Optional) Names or prefixes of policies created by this module to attach. Default: []
+    # inline_policies: # (Optional) Inline policies to create on the group. Default: []
+      # - name: "inline-policy" # (Required) Inline policy name.
+        # statements: # (Required) IAM policy statements.
+          # - sid: "sid1" # (Optional) Statement ID.
+            # effect: "Allow" # (Required) Statement effect. Valid values: "Allow", "Deny".
+            # actions: ["s3:ListBucket"] # (Required) IAM actions.
+            # resources: ["arn:aws:s3:::bucket-name"] # (Required) IAM resources.
+            # conditions: [] # (Optional) IAM conditions with test, variable, and values. Default: []
 
-policies: [] # (Optional) IAM managed policies created by this module. Default: []
-# policies:
-#   - name: "S3ReadOnly" # (Optional) Explicit policy name. Either name or name_prefix is required.
-#     name_prefix: "" # (Optional) Prefix for generated policy name "<name_prefix>-<system_name>". Either name or name_prefix is required.
-#     statements: # (Required) IAM policy statements.
-#       - sid: "ListBuckets" # (Optional) Statement ID.
-#         effect: "Allow" # (Required) Statement effect. Valid values: "Allow", "Deny".
-#         actions: ["s3:ListAllMyBuckets"] # (Required) IAM actions.
-#         resources: ["*"] # (Required) IAM resources.
-#         conditions: [] # (Optional) IAM conditions with test, variable, and values. Default: []
+# policies: # (Optional) IAM managed policies created by this module. Default: []
+  # - name: "S3ReadOnly" # (Optional) Explicit policy name. Either name or name_prefix is required.
+    # name_prefix: "" # (Optional) Prefix for generated policy name "<name_prefix>-<system_name>". Either name or name_prefix is required.
+    # statements: # (Required) IAM policy statements.
+      # - sid: "ListBuckets" # (Optional) Statement ID.
+        # effect: "Allow" # (Required) Statement effect. Valid values: "Allow", "Deny".
+        # actions: ["s3:ListAllMyBuckets"] # (Required) IAM actions.
+        # resources: ["*"] # (Required) IAM resources.
+        # conditions: [] # (Optional) IAM conditions with test, variable, and values. Default: []
 ```
 
 ## Generated `terragrunt.hcl`
