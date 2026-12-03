@@ -28,6 +28,53 @@ variable "default_pgp_key" {
 }
 
 # ----------------------------------------------------------------------------
+# secrets_rotation
+# ----------------------------------------------------------------------------
+# Opt-in Secrets Manager rotation of access keys by the iam_user Lambda of
+# terraform-module-aws-secrets-rotation-lambda-setup. Rotated keys are owned by the Lambda:
+# Terraform creates only their secret (bootstrap value) and rotation schedule. Keys without
+# rotation keep the IaC-driven duration_days replacement.
+# secrets_rotation:
+#   lambda_arn: "arn:aws:lambda:<region>:<account>:function:secrets-rotation-iam_user-<system>" # (Required when any key rotates, unless lambda_name is set) ARN of the iam_user rotation Lambda (its lambda_arn output), in the same region as the secrets. Default: ""
+#   lambda_name: "secrets-rotation-iam_user-<system>" # (Optional) Function name of the iam_user rotation Lambda (its lambda_name output), resolved to its ARN in the current account and region. Use instead of lambda_arn, not both. Default: ""
+#   enabled: false # (Optional) Rotate every access key with the Lambda unless the key sets rotation.enabled: false. Default: false
+#   period: "quarterly" # (Optional) Default predefined rotation period, applied as rate(<days> days). Possible values: "weekly" (7 days), "biweekly" (14), "monthly" (30), "bimonthly" (60), "quarterly" (90), "semiannual" (180), "annual" (365). Default: "quarterly"
+#   schedule_expression: "" # (Optional) Secrets Manager cron() or rate() expression that replaces period, e.g. "rate(45 days)" or "cron(0 3 ? * SUN *)". Default: ""
+#   window: "" # (Optional) Rotation window length (rotation_rules.duration), e.g. "3h". Default: "" (Secrets Manager default)
+#   rotate_immediately: true # (Optional) Rotate as soon as rotation is configured. Keep true so the first key is created from the bootstrap secret. Default: true
+#
+variable "secrets_rotation" {
+  description = "Secrets Manager rotation of IAM access keys by the iam_user rotation Lambda: lambda_arn or lambda_name, enabled, period, schedule_expression, window, rotate_immediately. (Optional) Default: {} (no Lambda rotation)."
+  type        = any
+  default     = {}
+
+  validation {
+    condition     = contains(["weekly", "biweekly", "monthly", "bimonthly", "quarterly", "semiannual", "annual"], coalesce(try(var.secrets_rotation.period, null), "quarterly"))
+    error_message = "secrets_rotation.period must be one of weekly, biweekly, monthly, bimonthly, quarterly, semiannual or annual."
+  }
+
+  validation {
+    condition     = try(trimspace(var.secrets_rotation.lambda_arn), "") == "" || can(regex("^arn:aws[a-z-]*:lambda:[a-z0-9-]+:[0-9]{12}:function:[A-Za-z0-9_-]+$", trimspace(var.secrets_rotation.lambda_arn)))
+    error_message = "secrets_rotation.lambda_arn must be an unqualified Lambda function ARN."
+  }
+
+  validation {
+    condition     = try(trimspace(var.secrets_rotation.lambda_arn), "") == "" || try(trimspace(var.secrets_rotation.lambda_name), "") == ""
+    error_message = "Set secrets_rotation.lambda_arn or secrets_rotation.lambda_name, not both."
+  }
+
+  validation {
+    condition     = try(trimspace(var.secrets_rotation.lambda_name), "") == "" || can(regex("^[A-Za-z0-9_-]{1,64}$", trimspace(var.secrets_rotation.lambda_name)))
+    error_message = "secrets_rotation.lambda_name must be a Lambda function name (letters, digits, hyphens, underscores; max 64), not an ARN."
+  }
+
+  validation {
+    condition     = try(trimspace(var.secrets_rotation.schedule_expression), "") == "" || can(regex("^(rate|cron)\\(.+\\)$", trimspace(var.secrets_rotation.schedule_expression)))
+    error_message = "secrets_rotation.schedule_expression must be a rate() or cron() expression."
+  }
+}
+
+# ----------------------------------------------------------------------------
 # users
 # ----------------------------------------------------------------------------
 # users:
@@ -38,7 +85,11 @@ variable "default_pgp_key" {
 #     access_keys: # (Optional) Access keys to create for this user. Default: []
 #       - name: "key1" # (Required) Logical name for the key (used internally)
 #         status: "Active" # (Optional) Status of the key. Possible values: "Active", "Inactive". Default: "Active"
-#         duration_days: 90 # (Optional) Maximum key lifetime in days. Once expired, the next Terraform run replaces the key (and its Secrets Manager secret when secrets_manager_store is true). Whole number between 15 and 365. Default: 90
+#         duration_days: 90 # (Optional) Maximum key lifetime in days. Once expired, the next Terraform run replaces the key (and its Secrets Manager secret when secrets_manager_store is true). Whole number between 15 and 365. Ignored when the key is Lambda-rotated. Default: 90
+#         rotation: # (Optional) Lambda rotation for this key; overrides secrets_rotation defaults. Requires secrets_manager_store = true, secrets_rotation.lambda_arn and exactly one access_keys entry on the user. status is ignored for rotated keys. Default: inherits secrets_rotation
+#           enabled: true # (Optional) Rotate this key with the Lambda instead of duration_days. Default: secrets_rotation.enabled
+#           period: "monthly" # (Optional) Predefined period: "weekly", "biweekly", "monthly", "bimonthly", "quarterly", "semiannual", "annual". Default: secrets_rotation.period
+#           schedule_expression: "" # (Optional) cron() or rate() expression that replaces period. Default: secrets_rotation.schedule_expression
 #     console_access: # (Optional) AWS Console access configuration. Default: null
 #       enabled: true # (Required) When true, create login profile (password)
 #       password_length: 20 # (Optional) Default: 20
@@ -60,6 +111,26 @@ variable "users" {
       ]
     ]))
     error_message = "users[*].access_keys[*].duration_days must be a whole number of days between 15 and 365."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for user in var.users : [
+        for key in try(user.access_keys, []) :
+        try(key.rotation.period, null) == null || contains(["weekly", "biweekly", "monthly", "bimonthly", "quarterly", "semiannual", "annual"], try(key.rotation.period, ""))
+      ]
+    ]))
+    error_message = "users[*].access_keys[*].rotation.period must be one of weekly, biweekly, monthly, bimonthly, quarterly, semiannual or annual."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for user in var.users : [
+        for key in try(user.access_keys, []) :
+        try(trimspace(key.rotation.schedule_expression), "") == "" || can(regex("^(rate|cron)\\(.+\\)$", trimspace(key.rotation.schedule_expression)))
+      ]
+    ]))
+    error_message = "users[*].access_keys[*].rotation.schedule_expression must be a rate() or cron() expression."
   }
 }
 

@@ -65,17 +65,40 @@ output "policies" {
 }
 
 output "access_keys" {
-  description = "Terraform-managed IAM access keys keyed by \"<user>-<key name>\": key ID, status, duration and expiry (the next Terraform run after expires_at replaces the key), and the Secrets Manager secret ARN holding the key (null when not stored). Secret values are not included."
-  value = {
-    for key_name, key in aws_iam_access_key.this : key_name => {
-      user_name     = key.user
-      key_name      = local.user_access_keys[key_name].key_name
-      id            = key.id
-      status        = key.status
-      create_date   = key.create_date
-      duration_days = local.user_access_keys[key_name].duration_days
-      expires_at    = time_rotating.access_key[key_name].rotation_rfc3339
-      secret_arn    = try(aws_secretsmanager_secret.user_secret[key_name].arn, null)
+  description = "IAM access keys keyed by \"<user>-<key name>\". managed_by is \"terraform\" (key ID, status, duration and expiry: the next Terraform run after expires_at replaces the key) or \"secrets_rotation\" (the rotation Lambda owns the key; read it from secret_arn; key fields are null and rotation holds the schedule). secret_arn is null when not stored. Secret values are not included."
+  value = merge(
+    {
+      for key_name, key in aws_iam_access_key.this : key_name => {
+        managed_by    = "terraform"
+        user_name     = key.user
+        key_name      = local.user_access_keys[key_name].key_name
+        id            = key.id
+        status        = key.status
+        create_date   = key.create_date
+        duration_days = local.user_access_keys[key_name].duration_days
+        expires_at    = time_rotating.access_key[key_name].rotation_rfc3339
+        secret_arn    = try(aws_secretsmanager_secret.user_secret[key_name].arn, null)
+        rotation      = null
+      }
+    },
+    {
+      for key_name, key in local.rotated_access_keys : key_name => {
+        managed_by    = "secrets_rotation"
+        user_name     = key.user_name
+        key_name      = key.key_name
+        id            = null
+        status        = null
+        create_date   = null
+        duration_days = null
+        expires_at    = null
+        secret_arn    = try(aws_secretsmanager_secret.user_secret[key_name].arn, null)
+        rotation = {
+          lambda_arn          = try(aws_secretsmanager_secret_rotation.user_secret[key_name].rotation_lambda_arn, null)
+          period              = key.rotation_schedule == "" ? key.rotation_period : null
+          period_days         = key.rotation_schedule == "" ? local.rotation_periods[key.rotation_period] : null
+          schedule_expression = key.rotation_schedule != "" ? key.rotation_schedule : "rate(${local.rotation_periods[key.rotation_period]} days)"
+        }
+      }
     }
-  }
+  )
 }
