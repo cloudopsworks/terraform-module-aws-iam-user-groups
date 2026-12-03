@@ -42,8 +42,10 @@
 | [aws_iam_user_ssh_key.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_user_ssh_key) | resource |
 | [aws_secretsmanager_secret.user_login](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/secretsmanager_secret) | resource |
 | [aws_secretsmanager_secret.user_secret](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/secretsmanager_secret) | resource |
+| [aws_secretsmanager_secret_rotation.user_secret](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/secretsmanager_secret_rotation) | resource |
 | [aws_secretsmanager_secret_version.user_login](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/secretsmanager_secret_version) | resource |
 | [aws_secretsmanager_secret_version.user_secret](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/secretsmanager_secret_version) | resource |
+| [aws_secretsmanager_secret_version.user_secret_bootstrap](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/secretsmanager_secret_version) | resource |
 | [time_rotating.access_key](https://registry.terraform.io/providers/hashicorp/time/latest/docs/resources/rotating) | resource |
 | [time_static.access_key](https://registry.terraform.io/providers/hashicorp/time/latest/docs/resources/static) | resource |
 | [tls_private_key.this](https://registry.terraform.io/providers/hashicorp/tls/latest/docs/resources/private_key) | resource |
@@ -69,6 +71,7 @@
 | <a name="input_org"></a> [org](#input\_org) | Organization details | <pre>object({<br/>    organization_name = string<br/>    organization_unit = string<br/>    environment_type  = string<br/>    environment_name  = string<br/>  })</pre> | n/a | yes |
 | <a name="input_policies"></a> [policies](#input\_policies) | List of IAM policies (named or prefixed). See comments above for full schema and example. | `any` | `[]` | no |
 | <a name="input_secrets_manager_store"></a> [secrets\_manager\_store](#input\_secrets\_manager\_store) | Save secrets to the AWS Secrets Manager Store | `bool` | `false` | no |
+| <a name="input_secrets_rotation"></a> [secrets\_rotation](#input\_secrets\_rotation) | Secrets Manager rotation of IAM access keys by the iam\_user rotation Lambda: lambda\_arn, enabled, period, schedule\_expression, window, rotate\_immediately. (Optional) Default: {} (no Lambda rotation). | `any` | `{}` | no |
 | <a name="input_spoke_def"></a> [spoke\_def](#input\_spoke\_def) | Spoke ID Number, must be a 3 digit number | `string` | `"001"` | no |
 | <a name="input_users"></a> [users](#input\_users) | List of IAM users (see comments above for full schema). | `any` | `[]` | no |
 
@@ -76,7 +79,7 @@
 
 | Name | Description |
 | ---- | ----------- |
-| <a name="output_access_keys"></a> [access\_keys](#output\_access\_keys) | Terraform-managed IAM access keys keyed by "<user>-<key name>": key ID, status, duration and expiry (the next Terraform run after expires\_at replaces the key), and the Secrets Manager secret ARN holding the key (null when not stored). Secret values are not included. |
+| <a name="output_access_keys"></a> [access\_keys](#output\_access\_keys) | IAM access keys keyed by "<user>-<key name>". managed\_by is "terraform" (key ID, status, duration and expiry: the next Terraform run after expires\_at replaces the key) or "secrets\_rotation" (the rotation Lambda owns the key; read it from secret\_arn; key fields are null and rotation holds the schedule). secret\_arn is null when not stored. Secret values are not included. |
 | <a name="output_groups"></a> [groups](#output\_groups) | IAM groups (created or referenced with existing = true) keyed by IAM group name, with their attached managed policy ARNs and inline policy names. |
 | <a name="output_policies"></a> [policies](#output\_policies) | IAM managed policies created by this module, keyed by policy name. |
 | <a name="output_users"></a> [users](#output\_users) | IAM users keyed by user name, with their group memberships and the Secrets Manager secret ARN holding the console password (null when not stored). Secret values are not included. |

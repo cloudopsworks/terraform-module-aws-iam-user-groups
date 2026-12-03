@@ -14,7 +14,7 @@
  [![Latest Release](https://img.shields.io/github/release/cloudopsworks/terraform-module-aws-iam-user-groups.svg?style=for-the-badge)](https://github.com/cloudopsworks/terraform-module-aws-iam-user-groups/releases/latest) [![Last Updated](https://img.shields.io/github/last-commit/cloudopsworks/terraform-module-aws-iam-user-groups.svg?style=for-the-badge)](https://github.com/cloudopsworks/terraform-module-aws-iam-user-groups/commits)
 
 
-Terragrunt-ready AWS IAM module for users, groups, managed policies, optional Secrets Manager storage, stable non-secret outputs, and Terraform-driven access key rotation based on a configurable maximum key duration.
+Terragrunt-ready AWS IAM module for users, groups, managed policies, optional Secrets Manager storage, stable non-secret outputs, and access key rotation either Terraform-driven (configurable maximum key duration) or opt-in through a Secrets Manager rotation Lambda with predefined periods.
 
 
 ---
@@ -45,7 +45,7 @@ We have [*lots of terraform modules*][terraform_modules] that are Open Source an
 ## Introduction
 
 > [!WARNING]
-> **v1.4.0 is a bad release — skip it.** It introduced a Lambda-based access key rotation that has been removed, because a runtime Lambda has no context of where a key is used. Upgrade from v1.3.x directly to v1.5.0 or later. If v1.4.0 is already deployed, follow [Upgrading from v1.4.0](#upgrading-from-v140-bad-release).
+> **v1.4.0 is a bad release — skip it.** Its built-in Lambda access key rotation control plane has been removed. Upgrade from v1.3.x directly to v1.5.0 or later. If v1.4.0 is already deployed, follow [Upgrading from v1.4.0](#upgrading-from-v140-bad-release). Lambda rotation is now available as an explicit opt-in that delegates to the shared `iam_user` rotation Lambda — see [Access key rotation (Secrets Manager Lambda)](#access-key-rotation-secrets-manager-lambda).
 
 This module standardizes IAM user, group, and policy management across CloudOps Works AWS accounts and environments. It is designed for Terragrunt scaffolding and exposes stable non-secret metadata outputs for downstream modules and operations.
 
@@ -55,6 +55,7 @@ Key capabilities include:
 - **IAM Policy Management**: Create reusable managed policies from structured statement definitions.
 - **Secret Storage**: Optionally store Terraform-generated console passwords and access keys in AWS Secrets Manager with PGP encryption support.
 - **Access Key Rotation (IaC)**: Terraform-managed access keys have a maximum duration (`duration_days`, default 90, allowed 15–365). The first Terraform run after a key expires replaces it and refreshes its Secrets Manager secret, so rotation happens alongside the infrastructure that consumes the key.
+- **Access Key Rotation (Secrets Manager Lambda, opt-in)**: Keys that read their credentials from Secrets Manager at runtime can instead be rotated on a schedule by the `iam_user` Lambda of [terraform-module-aws-secrets-rotation-lambda-setup](https://github.com/cloudopsworks/terraform-module-aws-secrets-rotation-lambda-setup), with predefined periods (`weekly` … `annual`) or a custom `rate()`/`cron()` expression.
 - **Operational Outputs**: Export user, group, membership, policy attachment, secret reference, and key expiry metadata without returning access key secret values.
 
 ## Usage
@@ -95,16 +96,32 @@ secrets_manager_store: false # (Optional) Store Terraform-generated console pass
 
 default_pgp_key: "" # (Optional) Default PGP key for console passwords and access keys; use raw armored PGP or "_aws:<secret_id>" to load from Secrets Manager. Default: ""
 
+## Opt-in Secrets Manager rotation of access keys by the iam_user Lambda of
+## terraform-module-aws-secrets-rotation-lambda-setup. Rotated keys are owned by the Lambda;
+## Terraform creates only their secret and schedule. Requires secrets_manager_store: true.
+#
+# secrets_rotation: # (Optional) Lambda rotation defaults for access keys. Default: {} (no Lambda rotation)
+  # lambda_arn: "arn:aws:lambda:us-east-1:111122223333:function:secrets-rotation-iam_user-example" # (Required when any key rotates) iam_user rotation Lambda ARN (its lambda_arn output), same region as the secrets. Default: ""
+  # enabled: false # (Optional) Rotate every access key with the Lambda unless the key sets rotation.enabled: false. Default: false
+  # period: "quarterly" # (Optional) Predefined period. Valid values: "weekly" (7 days), "biweekly" (14), "monthly" (30), "bimonthly" (60), "quarterly" (90), "semiannual" (180), "annual" (365). Default: "quarterly"
+  # schedule_expression: "" # (Optional) rate() or cron() expression that replaces period, e.g. "rate(45 days)". Default: ""
+  # window: "" # (Optional) Rotation window length, e.g. "3h". Default: "" (Secrets Manager default)
+  # rotate_immediately: true # (Optional) Rotate as soon as rotation is configured, creating the first key from the bootstrap secret. Default: true
+
 users: [] # (Optional) IAM users managed by this module. Default: []
 # users:
 #   - name: "username" # (Required) IAM user name.
 #     path: "/" # (Optional) IAM user path. Default: "/"
 #     pgp_key: "" # (Optional) User-specific PGP key; use raw armored PGP or "_aws:<secret_id>". Default: ""
 #     groups: ["developers"] # (Optional) Group memberships; use group.name for named groups or group.name_prefix for prefixed groups. Default: []
-#     access_keys: # (Optional) Terraform-managed access keys, rotated by Terraform once duration_days elapses. Default: []
+#     access_keys: # (Optional) Access keys; rotated by Terraform once duration_days elapses, or by the rotation Lambda when rotation is enabled. Default: []
 #       - name: "key1" # (Required) Logical key name, used internally.
 #         status: "Active" # (Optional) Key status. Valid values: "Active", "Inactive". Default: "Active"
-#         duration_days: 90 # (Optional) Maximum key lifetime in days; once expired, the next Terraform run replaces the key and its Secrets Manager secret. Whole number between 15 and 365. Default: 90
+#         duration_days: 90 # (Optional) Maximum key lifetime in days; once expired, the next Terraform run replaces the key and its Secrets Manager secret. Whole number between 15 and 365. Ignored for Lambda-rotated keys. Default: 90
+#         rotation: # (Optional) Lambda rotation for this key, overriding secrets_rotation defaults. The user must have exactly one access_keys entry. status is ignored for rotated keys. Default: inherits secrets_rotation
+#           enabled: true # (Optional) Rotate this key with the Lambda instead of duration_days. Default: secrets_rotation.enabled
+#           period: "monthly" # (Optional) Valid values: "weekly", "biweekly", "monthly", "bimonthly", "quarterly", "semiannual", "annual". Default: secrets_rotation.period
+#           schedule_expression: "" # (Optional) rate() or cron() expression that replaces period. Default: secrets_rotation.schedule_expression
 #     console_access: null # (Optional) Console login profile configuration. Default: null
 #     code_commit: null # (Optional) CodeCommit HTTP/SSH credential configuration. Default: null
 
@@ -172,6 +189,7 @@ inputs = {
 
   secrets_manager_store = try(local.local_vars.secrets_manager_store, false)
   default_pgp_key       = try(local.local_vars.default_pgp_key, "")
+  secrets_rotation      = try(local.local_vars.secrets_rotation, {})
   users                 = try(local.local_vars.users, [])
   groups                = try(local.local_vars.groups, [])
   policies              = try(local.local_vars.policies, [])
@@ -192,6 +210,36 @@ Terraform-managed keys (`users[*].access_keys`) have a maximum lifetime set by `
 | Expiry visibility | `access_keys[*].expires_at` |
 | Existing keys after upgrade | The timer starts on the first apply with this version; existing keys are not replaced immediately |
 
+## Access key rotation (Secrets Manager Lambda)
+
+Use Lambda rotation for keys whose consumers fetch credentials from Secrets Manager at runtime, so a rotation between Terraform runs does not break them. Keys consumed through Terraform (passed to other modules, CI variables, etc.) should keep IaC-driven rotation, where the plan shows every consumer.
+
+Prerequisites:
+
+1. Deploy [terraform-module-aws-secrets-rotation-lambda-setup](https://github.com/cloudopsworks/terraform-module-aws-secrets-rotation-lambda-setup) in the same account and region with `settings.type: iam_user`, `settings.allowed_secrets` covering this module's secret path (`arn:aws:secretsmanager:<region>:<account>:secret:/<org_unit>/<environment_name>/<environment_type>/iam-user/*`), and `settings.iam_user.allowed_users` scoped to the rotated users (giving them an IAM `path`, such as `/service/`, keeps that pattern narrow).
+2. Set `secrets_manager_store: true` and `secrets_rotation.lambda_arn` to that module's `lambda_arn` output.
+3. If the Lambda runs in a VPC, it needs a route to IAM, STS and Secrets Manager (interface endpoints come from `terraform-aws-vpc-setup`).
+
+| Behavior | Detail |
+|----------|--------|
+| Opt-in | `secrets_rotation.enabled: true` for every key, or `users[*].access_keys[*].rotation.enabled: true` per key; `rotation.enabled: false` opts a key out |
+| One key per rotated user | The Lambda alternates the user's two IAM key slots and the secret is named per user (`.../iam-user/<user>`), so a user with a rotated key must have exactly one `access_keys` entry (enforced at plan) |
+| Predefined periods | `weekly` (7 days), `biweekly` (14), `monthly` (30), `bimonthly` (60), `quarterly` (90, default), `semiannual` (180), `annual` (365), applied as `rate(<days> days)` |
+| Custom schedule | `schedule_expression` (`rate(45 days)`, `cron(0 3 ? * SUN *)`) replaces `period` |
+| Key ownership | The Lambda creates, deactivates and deletes rotated keys; Terraform creates no `aws_iam_access_key` for them and ignores `status` and `duration_days` |
+| First key | Terraform writes a bootstrap secret (`access_key_id: null`); with `rotate_immediately: true` (default) the first rotation creates the key |
+| Superseded key | Deactivated by default (`settings.iam_user.previous_key_action` in the Lambda module: `deactivate`, `delete` or `keep`), deleted by the next rotation. With `deactivate`, consumers must re-read the secret (at least on an authentication failure); use `keep` for consumers that cache credentials until the next rotation |
+| Schedule changes | With `rotate_immediately: true`, changing `period`, `schedule_expression` or `window` also triggers a rotation right away |
+| Deleting a rotated user | `force_destroy` is set for users with rotated keys, so Terraform deletes the Lambda-created keys together with the user |
+| PGP | Not applied to rotated keys (Secrets Manager KMS encryption only); a user-level `pgp_key` with rotated keys fails the plan, `default_pgp_key` is ignored for them |
+
+> [!IMPORTANT]
+> **Switching a key to Lambda rotation** deletes the Terraform-managed key in the same apply; with `rotate_immediately: true` (default) the Lambda creates the replacement seconds later. With `rotate_immediately: false` the secret holds the null bootstrap value until the first scheduled rotation. Consumers must read the key from Secrets Manager.
+>
+> **Removing a rotated key, or switching it back to Terraform, while keeping the user** leaves the Lambda-created keys in IAM (one Active, possibly one Inactive) because Terraform never tracked them. Before that apply, delete them (`aws iam list-access-keys --user-name <user>`, then `aws iam delete-access-key`). Otherwise the old key stays usable, and a switch back fails with `LimitExceeded` when the user already holds two keys.
+>
+> **Bootstrap version.** Terraform keeps the bootstrap secret version in state and ignores later changes. If that version is ever removed (deleted by hand, or pruned by Secrets Manager once the secret has about 100 versions), the next apply writes the null bootstrap value as `AWSCURRENT` again. Run `aws secretsmanager rotate-secret --secret-id <secret>` right after such an apply.
+
 ## Outputs
 
 Four outputs, each a map keyed by name so downstream modules can look entries up directly. No output contains secret values.
@@ -201,7 +249,7 @@ Four outputs, each a map keyed by name so downstream modules can look entries up
 | `users` | IAM user name | `name`, `arn`, `path`, `unique_id`, `groups` (group names), `console_password_secret_arn` (null unless `secrets_manager_store`) |
 | `groups` | IAM group name | `name`, `arn`, `path`, `unique_id`, `existing` (referenced, not created), `policy_arns` (attached managed policies), `inline_policies` (names) |
 | `policies` | IAM policy name | `name`, `arn`, `path`, `policy_id` |
-| `access_keys` | `<user>-<key name>` | `user_name`, `key_name`, `id`, `status`, `create_date`, `duration_days`, `expires_at`, `secret_arn` (null unless `secrets_manager_store`) |
+| `access_keys` | `<user>-<key name>` | `managed_by` (`terraform` or `secrets_rotation`), `user_name`, `key_name`, `id`, `status`, `create_date`, `duration_days`, `expires_at` (null for Lambda-rotated keys), `secret_arn` (null unless `secrets_manager_store`), `rotation` (`lambda_arn`, `period`, `period_days`, `schedule_expression`; null for Terraform-managed keys) |
 
 Example: `dependency.iam.outputs.groups["developers"].arn`.
 
@@ -223,7 +271,8 @@ v1.4.0 should be skipped: pin deployments to v1.3.x or v1.5.0+, never `ref=v1.4.
 2. Edit the generated `inputs.yaml` with users, groups, policies, and access key `duration_days` where the 90-day default does not fit.
 3. Run `terragrunt plan` and review created IAM users, groups, policies, access keys, and secret destinations.
 4. Run `terragrunt apply`.
-5. Schedule recurring plans/applies; keys past their `duration_days` are replaced on the next run. Check `access_keys[*].expires_at` for upcoming rotations and read secrets from Secrets Manager, not Terraform outputs.
+5. Optional: for keys read from Secrets Manager at runtime, enable `secrets_rotation` (see Access key rotation (Secrets Manager Lambda)).
+6. Schedule recurring plans/applies; keys past their `duration_days` are replaced on the next run. Check `access_keys[*].expires_at` for upcoming rotations and read secrets from Secrets Manager, not Terraform outputs.
 
 
 ## Examples
@@ -266,6 +315,36 @@ users:
       - name: "deploy"
         duration_days: 30   # replaced on the first run after 30 days
       - name: "legacy"      # default duration: 90 days
+```
+
+## Access keys rotated by the Secrets Manager Lambda
+
+```yaml
+secrets_manager_store: true
+
+secrets_rotation:
+  lambda_arn: "arn:aws:lambda:us-east-1:111122223333:function:secrets-rotation-iam_user-example"
+  period: "quarterly"          # default for rotated keys
+
+users:
+  - name: "app.service"
+    path: "/service/"          # matches settings.iam_user.allowed_users in the Lambda module
+    access_keys:               # exactly one entry for a user with a rotated key
+      - name: "runtime"
+        rotation:
+          enabled: true
+          period: "monthly"    # rate(30 days)
+  - name: "batch.service"
+    path: "/service/"
+    access_keys:
+      - name: "batch"
+        rotation:
+          enabled: true
+          schedule_expression: "cron(0 3 ? * SUN *)"
+  - name: "ci.bot"             # stays IaC-driven (duration_days)
+    access_keys:
+      - name: "deploy"
+        duration_days: 60
 ```
 
 
@@ -326,8 +405,10 @@ Available targets:
 | [aws_iam_user_ssh_key.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_user_ssh_key) | resource |
 | [aws_secretsmanager_secret.user_login](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/secretsmanager_secret) | resource |
 | [aws_secretsmanager_secret.user_secret](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/secretsmanager_secret) | resource |
+| [aws_secretsmanager_secret_rotation.user_secret](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/secretsmanager_secret_rotation) | resource |
 | [aws_secretsmanager_secret_version.user_login](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/secretsmanager_secret_version) | resource |
 | [aws_secretsmanager_secret_version.user_secret](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/secretsmanager_secret_version) | resource |
+| [aws_secretsmanager_secret_version.user_secret_bootstrap](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/secretsmanager_secret_version) | resource |
 | [time_rotating.access_key](https://registry.terraform.io/providers/hashicorp/time/latest/docs/resources/rotating) | resource |
 | [time_static.access_key](https://registry.terraform.io/providers/hashicorp/time/latest/docs/resources/static) | resource |
 | [tls_private_key.this](https://registry.terraform.io/providers/hashicorp/tls/latest/docs/resources/private_key) | resource |
@@ -353,6 +434,7 @@ Available targets:
 | <a name="input_org"></a> [org](#input\_org) | Organization details | <pre>object({<br/>    organization_name = string<br/>    organization_unit = string<br/>    environment_type  = string<br/>    environment_name  = string<br/>  })</pre> | n/a | yes |
 | <a name="input_policies"></a> [policies](#input\_policies) | List of IAM policies (named or prefixed). See comments above for full schema and example. | `any` | `[]` | no |
 | <a name="input_secrets_manager_store"></a> [secrets\_manager\_store](#input\_secrets\_manager\_store) | Save secrets to the AWS Secrets Manager Store | `bool` | `false` | no |
+| <a name="input_secrets_rotation"></a> [secrets\_rotation](#input\_secrets\_rotation) | Secrets Manager rotation of IAM access keys by the iam\_user rotation Lambda: lambda\_arn, enabled, period, schedule\_expression, window, rotate\_immediately. (Optional) Default: {} (no Lambda rotation). | `any` | `{}` | no |
 | <a name="input_spoke_def"></a> [spoke\_def](#input\_spoke\_def) | Spoke ID Number, must be a 3 digit number | `string` | `"001"` | no |
 | <a name="input_users"></a> [users](#input\_users) | List of IAM users (see comments above for full schema). | `any` | `[]` | no |
 
@@ -360,7 +442,7 @@ Available targets:
 
 | Name | Description |
 | ---- | ----------- |
-| <a name="output_access_keys"></a> [access\_keys](#output\_access\_keys) | Terraform-managed IAM access keys keyed by "<user>-<key name>": key ID, status, duration and expiry (the next Terraform run after expires\_at replaces the key), and the Secrets Manager secret ARN holding the key (null when not stored). Secret values are not included. |
+| <a name="output_access_keys"></a> [access\_keys](#output\_access\_keys) | IAM access keys keyed by "<user>-<key name>". managed\_by is "terraform" (key ID, status, duration and expiry: the next Terraform run after expires\_at replaces the key) or "secrets\_rotation" (the rotation Lambda owns the key; read it from secret\_arn; key fields are null and rotation holds the schedule). secret\_arn is null when not stored. Secret values are not included. |
 | <a name="output_groups"></a> [groups](#output\_groups) | IAM groups (created or referenced with existing = true) keyed by IAM group name, with their attached managed policy ARNs and inline policy names. |
 | <a name="output_policies"></a> [policies](#output\_policies) | IAM managed policies created by this module, keyed by policy name. |
 | <a name="output_users"></a> [users](#output\_users) | IAM users keyed by user name, with their group memberships and the Secrets Manager secret ARN holding the console password (null when not stored). Secret values are not included. |
