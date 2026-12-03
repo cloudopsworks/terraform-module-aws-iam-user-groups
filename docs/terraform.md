@@ -10,9 +10,9 @@
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.71.0 |
-| <a name="provider_time"></a> [time](#provider\_time) | 0.14.2 |
-| <a name="provider_tls"></a> [tls](#provider\_tls) | 4.4.2 |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | ~> 6.35 |
+| <a name="provider_time"></a> [time](#provider\_time) | ~> 0.13 |
+| <a name="provider_tls"></a> [tls](#provider\_tls) | n/a |
 
 ## Modules
 
