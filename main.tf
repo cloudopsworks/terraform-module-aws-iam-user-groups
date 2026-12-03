@@ -20,8 +20,12 @@ locals {
     semiannual = 180
     annual     = 365
   }
-  rotation_default_period     = "quarterly"
-  rotation_lambda_arn         = try(trimspace(var.secrets_rotation.lambda_arn), "")
+  rotation_default_period = "quarterly"
+  rotation_lambda_name    = try(trimspace(var.secrets_rotation.lambda_name), "")
+  # lambda_arn is used as given; lambda_name is resolved to the function's unqualified ARN.
+  rotation_lambda_arn = try(trimspace(var.secrets_rotation.lambda_arn), "") != "" ? trimspace(var.secrets_rotation.lambda_arn) : (
+    local.rotation_lambda_name != "" ? data.aws_lambda_function.rotation[0].arn : ""
+  )
   rotation_enabled_default    = coalesce(try(var.secrets_rotation.enabled, null), false)
   rotation_period_default     = coalesce(try(var.secrets_rotation.period, null), local.rotation_default_period)
   rotation_schedule_default   = try(trimspace(var.secrets_rotation.schedule_expression), "")
@@ -81,6 +85,11 @@ locals {
   }
 }
 
+data "aws_lambda_function" "rotation" {
+  count         = local.rotation_lambda_name != "" ? 1 : 0
+  function_name = local.rotation_lambda_name
+}
+
 # PGP Key for Secrets Manager
 data "aws_secretsmanager_secret_version" "pgp_public_key" {
   count     = var.default_pgp_key != "" && startswith(var.default_pgp_key, "_aws:") ? 1 : 0
@@ -112,7 +121,7 @@ resource "aws_iam_user" "this" {
     }
     precondition {
       condition     = !contains(local.rotated_user_names, each.key) || local.rotation_lambda_arn != ""
-      error_message = "User ${each.key} has Lambda-rotated access keys: set secrets_rotation.lambda_arn to the iam_user rotation Lambda ARN."
+      error_message = "User ${each.key} has Lambda-rotated access keys: set secrets_rotation.lambda_arn or secrets_rotation.lambda_name to the iam_user rotation Lambda."
     }
     precondition {
       condition     = !contains(local.rotated_user_names, each.key) || try(each.value.pgp_key, "") == ""

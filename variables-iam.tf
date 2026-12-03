@@ -35,7 +35,8 @@ variable "default_pgp_key" {
 # Terraform creates only their secret (bootstrap value) and rotation schedule. Keys without
 # rotation keep the IaC-driven duration_days replacement.
 # secrets_rotation:
-#   lambda_arn: "arn:aws:lambda:<region>:<account>:function:secrets-rotation-iam_user-<system>" # (Required when any key rotates) ARN of the iam_user rotation Lambda (its lambda_arn output), in the same region as the secrets. Default: ""
+#   lambda_arn: "arn:aws:lambda:<region>:<account>:function:secrets-rotation-iam_user-<system>" # (Required when any key rotates, unless lambda_name is set) ARN of the iam_user rotation Lambda (its lambda_arn output), in the same region as the secrets. Default: ""
+#   lambda_name: "secrets-rotation-iam_user-<system>" # (Optional) Function name of the iam_user rotation Lambda (its lambda_name output), resolved to its ARN in the current account and region. Use instead of lambda_arn, not both. Default: ""
 #   enabled: false # (Optional) Rotate every access key with the Lambda unless the key sets rotation.enabled: false. Default: false
 #   period: "quarterly" # (Optional) Default predefined rotation period, applied as rate(<days> days). Possible values: "weekly" (7 days), "biweekly" (14), "monthly" (30), "bimonthly" (60), "quarterly" (90), "semiannual" (180), "annual" (365). Default: "quarterly"
 #   schedule_expression: "" # (Optional) Secrets Manager cron() or rate() expression that replaces period, e.g. "rate(45 days)" or "cron(0 3 ? * SUN *)". Default: ""
@@ -43,7 +44,7 @@ variable "default_pgp_key" {
 #   rotate_immediately: true # (Optional) Rotate as soon as rotation is configured. Keep true so the first key is created from the bootstrap secret. Default: true
 #
 variable "secrets_rotation" {
-  description = "Secrets Manager rotation of IAM access keys by the iam_user rotation Lambda: lambda_arn, enabled, period, schedule_expression, window, rotate_immediately. (Optional) Default: {} (no Lambda rotation)."
+  description = "Secrets Manager rotation of IAM access keys by the iam_user rotation Lambda: lambda_arn or lambda_name, enabled, period, schedule_expression, window, rotate_immediately. (Optional) Default: {} (no Lambda rotation)."
   type        = any
   default     = {}
 
@@ -55,6 +56,16 @@ variable "secrets_rotation" {
   validation {
     condition     = try(trimspace(var.secrets_rotation.lambda_arn), "") == "" || can(regex("^arn:aws[a-z-]*:lambda:[a-z0-9-]+:[0-9]{12}:function:[A-Za-z0-9_-]+$", trimspace(var.secrets_rotation.lambda_arn)))
     error_message = "secrets_rotation.lambda_arn must be an unqualified Lambda function ARN."
+  }
+
+  validation {
+    condition     = try(trimspace(var.secrets_rotation.lambda_arn), "") == "" || try(trimspace(var.secrets_rotation.lambda_name), "") == ""
+    error_message = "Set secrets_rotation.lambda_arn or secrets_rotation.lambda_name, not both."
+  }
+
+  validation {
+    condition     = try(trimspace(var.secrets_rotation.lambda_name), "") == "" || can(regex("^[A-Za-z0-9_-]{1,64}$", trimspace(var.secrets_rotation.lambda_name)))
+    error_message = "secrets_rotation.lambda_name must be a Lambda function name (letters, digits, hyphens, underscores; max 64), not an ARN."
   }
 
   validation {

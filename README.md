@@ -101,7 +101,8 @@ default_pgp_key: "" # (Optional) Default PGP key for console passwords and acces
 ## Terraform creates only their secret and schedule. Requires secrets_manager_store: true.
 #
 # secrets_rotation: # (Optional) Lambda rotation defaults for access keys. Default: {} (no Lambda rotation)
-  # lambda_arn: "arn:aws:lambda:us-east-1:111122223333:function:secrets-rotation-iam_user-example" # (Required when any key rotates) iam_user rotation Lambda ARN (its lambda_arn output), same region as the secrets. Default: ""
+  # lambda_arn: "arn:aws:lambda:us-east-1:111122223333:function:secrets-rotation-iam_user-example" # (Required when any key rotates, unless lambda_name is set) iam_user rotation Lambda ARN (its lambda_arn output), same region as the secrets. Default: ""
+  # lambda_name: "secrets-rotation-iam_user-example" # (Optional) iam_user rotation Lambda function name (its lambda_name output), resolved to its ARN in this account and region. Use instead of lambda_arn, not both. Default: ""
   # enabled: false # (Optional) Rotate every access key with the Lambda unless the key sets rotation.enabled: false. Default: false
   # period: "quarterly" # (Optional) Predefined period. Valid values: "weekly" (7 days), "biweekly" (14), "monthly" (30), "bimonthly" (60), "quarterly" (90), "semiannual" (180), "annual" (365). Default: "quarterly"
   # schedule_expression: "" # (Optional) rate() or cron() expression that replaces period, e.g. "rate(45 days)". Default: ""
@@ -217,7 +218,7 @@ Use Lambda rotation for keys whose consumers fetch credentials from Secrets Mana
 Prerequisites:
 
 1. Deploy [terraform-module-aws-secrets-rotation-lambda-setup](https://github.com/cloudopsworks/terraform-module-aws-secrets-rotation-lambda-setup) in the same account and region with `settings.type: iam_user`, `settings.allowed_secrets` covering this module's secret path (`arn:aws:secretsmanager:<region>:<account>:secret:/<org_unit>/<environment_name>/<environment_type>/iam-user/*`), and `settings.iam_user.allowed_users` scoped to the rotated users (giving them an IAM `path`, such as `/service/`, keeps that pattern narrow).
-2. Set `secrets_manager_store: true` and `secrets_rotation.lambda_arn` to that module's `lambda_arn` output.
+2. Set `secrets_manager_store: true` and either `secrets_rotation.lambda_arn` (that module's `lambda_arn` output) or `secrets_rotation.lambda_name` (its `lambda_name` output, resolved to the ARN in the same account and region).
 3. If the Lambda runs in a VPC, it needs a route to IAM, STS and Secrets Manager (interface endpoints come from `terraform-aws-vpc-setup`).
 
 | Behavior | Detail |
@@ -323,7 +324,7 @@ users:
 secrets_manager_store: true
 
 secrets_rotation:
-  lambda_arn: "arn:aws:lambda:us-east-1:111122223333:function:secrets-rotation-iam_user-example"
+  lambda_name: "secrets-rotation-iam_user-example"   # or lambda_arn: "arn:aws:lambda:..."
   period: "quarterly"          # default for rotated keys
 
 users:
@@ -419,6 +420,7 @@ Available targets:
 | [aws_iam_policy_document.named_inline](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_iam_policy_document.prefixed](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_iam_policy_document.prefixed_inline](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
+| [aws_lambda_function.rotation](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/lambda_function) | data source |
 | [aws_region.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/region) | data source |
 | [aws_secretsmanager_secret_version.pgp_public_key](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/secretsmanager_secret_version) | data source |
 | [aws_secretsmanager_secret_version.user_pgp_public_key](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/secretsmanager_secret_version) | data source |
@@ -434,7 +436,7 @@ Available targets:
 | <a name="input_org"></a> [org](#input\_org) | Organization details | <pre>object({<br/>    organization_name = string<br/>    organization_unit = string<br/>    environment_type  = string<br/>    environment_name  = string<br/>  })</pre> | n/a | yes |
 | <a name="input_policies"></a> [policies](#input\_policies) | List of IAM policies (named or prefixed). See comments above for full schema and example. | `any` | `[]` | no |
 | <a name="input_secrets_manager_store"></a> [secrets\_manager\_store](#input\_secrets\_manager\_store) | Save secrets to the AWS Secrets Manager Store | `bool` | `false` | no |
-| <a name="input_secrets_rotation"></a> [secrets\_rotation](#input\_secrets\_rotation) | Secrets Manager rotation of IAM access keys by the iam\_user rotation Lambda: lambda\_arn, enabled, period, schedule\_expression, window, rotate\_immediately. (Optional) Default: {} (no Lambda rotation). | `any` | `{}` | no |
+| <a name="input_secrets_rotation"></a> [secrets\_rotation](#input\_secrets\_rotation) | Secrets Manager rotation of IAM access keys by the iam\_user rotation Lambda: lambda\_arn or lambda\_name, enabled, period, schedule\_expression, window, rotate\_immediately. (Optional) Default: {} (no Lambda rotation). | `any` | `{}` | no |
 | <a name="input_spoke_def"></a> [spoke\_def](#input\_spoke\_def) | Spoke ID Number, must be a 3 digit number | `string` | `"001"` | no |
 | <a name="input_users"></a> [users](#input\_users) | List of IAM users (see comments above for full schema). | `any` | `[]` | no |
 

@@ -73,7 +73,8 @@ usage: |-
   ## Terraform creates only their secret and schedule. Requires secrets_manager_store: true.
   #
   # secrets_rotation: # (Optional) Lambda rotation defaults for access keys. Default: {} (no Lambda rotation)
-    # lambda_arn: "arn:aws:lambda:us-east-1:111122223333:function:secrets-rotation-iam_user-example" # (Required when any key rotates) iam_user rotation Lambda ARN (its lambda_arn output), same region as the secrets. Default: ""
+    # lambda_arn: "arn:aws:lambda:us-east-1:111122223333:function:secrets-rotation-iam_user-example" # (Required when any key rotates, unless lambda_name is set) iam_user rotation Lambda ARN (its lambda_arn output), same region as the secrets. Default: ""
+    # lambda_name: "secrets-rotation-iam_user-example" # (Optional) iam_user rotation Lambda function name (its lambda_name output), resolved to its ARN in this account and region. Use instead of lambda_arn, not both. Default: ""
     # enabled: false # (Optional) Rotate every access key with the Lambda unless the key sets rotation.enabled: false. Default: false
     # period: "quarterly" # (Optional) Predefined period. Valid values: "weekly" (7 days), "biweekly" (14), "monthly" (30), "bimonthly" (60), "quarterly" (90), "semiannual" (180), "annual" (365). Default: "quarterly"
     # schedule_expression: "" # (Optional) rate() or cron() expression that replaces period, e.g. "rate(45 days)". Default: ""
@@ -189,7 +190,7 @@ usage: |-
   Prerequisites:
 
   1. Deploy [terraform-module-aws-secrets-rotation-lambda-setup](https://github.com/cloudopsworks/terraform-module-aws-secrets-rotation-lambda-setup) in the same account and region with `settings.type: iam_user`, `settings.allowed_secrets` covering this module's secret path (`arn:aws:secretsmanager:<region>:<account>:secret:/<org_unit>/<environment_name>/<environment_type>/iam-user/*`), and `settings.iam_user.allowed_users` scoped to the rotated users (giving them an IAM `path`, such as `/service/`, keeps that pattern narrow).
-  2. Set `secrets_manager_store: true` and `secrets_rotation.lambda_arn` to that module's `lambda_arn` output.
+  2. Set `secrets_manager_store: true` and either `secrets_rotation.lambda_arn` (that module's `lambda_arn` output) or `secrets_rotation.lambda_name` (its `lambda_name` output, resolved to the ARN in the same account and region).
   3. If the Lambda runs in a VPC, it needs a route to IAM, STS and Secrets Manager (interface endpoints come from `terraform-aws-vpc-setup`).
 
   | Behavior | Detail |
@@ -284,7 +285,7 @@ examples: |-
   secrets_manager_store: true
 
   secrets_rotation:
-    lambda_arn: "arn:aws:lambda:us-east-1:111122223333:function:secrets-rotation-iam_user-example"
+    lambda_name: "secrets-rotation-iam_user-example"   # or lambda_arn: "arn:aws:lambda:..."
     period: "quarterly"          # default for rotated keys
 
   users:

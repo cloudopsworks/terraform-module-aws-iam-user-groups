@@ -9,7 +9,8 @@ default_pgp_key: "" # (Optional) Default PGP key for console passwords and acces
 ## Terraform creates only their secret and schedule. Requires secrets_manager_store: true.
 #
 # secrets_rotation: # (Optional) Lambda rotation defaults for access keys. Default: {} (no Lambda rotation)
-  # lambda_arn: "arn:aws:lambda:us-east-1:111122223333:function:secrets-rotation-iam_user-example" # (Required when any key rotates) iam_user rotation Lambda ARN (its lambda_arn output), same region as the secrets. Default: ""
+  # lambda_arn: "arn:aws:lambda:us-east-1:111122223333:function:secrets-rotation-iam_user-example" # (Required when any key rotates, unless lambda_name is set) iam_user rotation Lambda ARN (its lambda_arn output), same region as the secrets. Default: ""
+  # lambda_name: "secrets-rotation-iam_user-example" # (Optional) iam_user rotation Lambda function name (its lambda_name output), resolved to its ARN in this account and region. Use instead of lambda_arn, not both. Default: ""
   # enabled: false # (Optional) Rotate every access key with the Lambda unless the key sets rotation.enabled: false. Default: false
   # period: "quarterly" # (Optional) Predefined period. Valid values: "weekly" (7 days), "biweekly" (14), "monthly" (30), "bimonthly" (60), "quarterly" (90), "semiannual" (180), "annual" (365). Default: "quarterly"
   # schedule_expression: "" # (Optional) rate() or cron() expression that replaces period, e.g. "rate(45 days)". Default: ""

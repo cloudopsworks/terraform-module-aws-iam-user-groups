@@ -12,6 +12,10 @@ mock_provider "aws" {
     defaults = { region = "us-east-1" }
   }
 
+  mock_data "aws_lambda_function" {
+    defaults = { arn = "arn:aws:lambda:us-east-1:111122223333:function:secrets-rotation-iam_user-byname" }
+  }
+
   mock_resource "aws_secretsmanager_secret" {
     defaults = { arn = "arn:aws:secretsmanager:us-east-1:111122223333:secret:/platform/test/staging/iam-user/svc-AbCdEf" }
   }
@@ -159,6 +163,37 @@ run "reject_rotation_without_secrets_store" {
   }
 
   expect_failures = [aws_iam_user.this]
+}
+
+run "rotation_lambda_by_name" {
+  command = plan
+
+  variables {
+    secrets_rotation = { lambda_name = "secrets-rotation-iam_user-byname" }
+    users            = [{ name = "svc", access_keys = [{ name = "app", rotation = { enabled = true } }] }]
+  }
+
+  assert {
+    condition     = data.aws_lambda_function.rotation[0].function_name == "secrets-rotation-iam_user-byname"
+    error_message = "lambda_name must be looked up."
+  }
+  assert {
+    condition     = aws_secretsmanager_secret_rotation.user_secret["svc-app"].rotation_lambda_arn == "arn:aws:lambda:us-east-1:111122223333:function:secrets-rotation-iam_user-byname"
+    error_message = "The rotation must use the ARN resolved from lambda_name."
+  }
+}
+
+run "reject_lambda_arn_and_name" {
+  command = plan
+
+  variables {
+    secrets_rotation = {
+      lambda_arn  = "arn:aws:lambda:us-east-1:111122223333:function:secrets-rotation-iam_user-test"
+      lambda_name = "secrets-rotation-iam_user-test"
+    }
+  }
+
+  expect_failures = [var.secrets_rotation]
 }
 
 run "reject_rotated_user_with_second_key" {
